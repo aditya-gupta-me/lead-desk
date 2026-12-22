@@ -1,4 +1,4 @@
-# Lead Desk — Incident Report
+# Lead Desk - Incident Report
 
 This document records the investigation, root cause, fix, and verification for each of the six reported problems in Lead Desk (`1.4.0`), plus baseline vs. post-fix measurements and out-of-scope observations.
 
