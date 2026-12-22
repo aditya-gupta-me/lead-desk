@@ -34,17 +34,35 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
     if (!name?.trim() || !email?.includes('@') || !message?.trim()) {
       return res.status(400).json({ error: 'Name, a valid email and a message are required' });
     }
+    if (submission_id != null && typeof submission_id !== 'string') {
+      return res.status(400).json({ error: 'submission_id must be a string' });
+    }
+    const cleanName = name.trim();
+    const cleanEmail = email.trim();
+    const cleanMessage = message.trim();
+    const normalizedSubmissionId = submission_id?.trim() || null;
     const leadTeam = TEAMS.includes(team) ? team : 'sales';
 
-    await mailer.send({
-      to: email,
-      subject: 'Thanks for your enquiry',
-      body: `Hi ${name.trim()}, thanks for getting in touch. Our ${leadTeam} team will reply shortly.`,
-    });
-
+    // Claim the submission atomically before sending mail so retries and double-taps
+    // cannot create duplicate leads or send duplicate thank-you emails.
     const result = db
-      .prepare('INSERT INTO leads (name, email, phone, message, team, submission_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(name.trim(), email.trim(), phone ?? null, message.trim(), leadTeam, submission_id ?? null, clock().toISOString());
+      .prepare(
+        `INSERT INTO leads (name, email, phone, message, team, submission_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(submission_id) WHERE submission_id IS NOT NULL DO NOTHING`,
+      )
+      .run(cleanName, cleanEmail, phone ?? null, cleanMessage, leadTeam, normalizedSubmissionId, clock().toISOString());
+
+    if (result.changes === 0) {
+      const existing = db.prepare('SELECT id FROM leads WHERE submission_id = ?').get(normalizedSubmissionId);
+      return res.status(200).json({ id: existing.id, duplicate: true });
+    }
+
+    await mailer.send({
+      to: cleanEmail,
+      subject: 'Thanks for your enquiry',
+      body: `Hi ${cleanName}, thanks for getting in touch. Our ${leadTeam} team will reply shortly.`,
+    });
 
     res.status(201).json({ id: Number(result.lastInsertRowid) });
   });
